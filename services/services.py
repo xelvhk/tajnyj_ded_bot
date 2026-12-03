@@ -2,12 +2,15 @@
 import secrets
 import hashlib
 import time
+import os
 from datetime import datetime, timezone
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-DB_PATH = Path(__file__).resolve().parent.parent / 'data' / 'santas.db'
+LOCAL_DB_PATH = Path(__file__).resolve().parent.parent / 'data' / 'santas.db'
+DEFAULT_DB_PATH = Path('/data/santas.db') if Path('/data').is_dir() else LOCAL_DB_PATH
+DB_PATH = Path(os.environ.get('SANTAS_DB_PATH', DEFAULT_DB_PATH))
 
 
 @contextmanager
