@@ -54,16 +54,16 @@ async def admin_draw(message: Message):
     if assigned:
         await message.answer('Жеребьёвка уже проведена.')
         return
-    if ready < 2:
-        await message.answer('Для жеребьёвки нужны хотя бы два участника с пожеланиями.')
+    if total < 2:
+        await message.answer('Для жеребьёвки нужны хотя бы два зарегистрированных участника.')
         return
     people = services.roster()
-    lines = [f'{name[:80]} — {"готов" if has_gift else "нет пожелания"}' for name, has_gift in people]
+    lines = [f'{name[:80]} — {"пожелание указано" if has_gift else "Хочу сюрприз (автоматически)"}' for name, has_gift in people]
     preview = '\n'.join(lines)
     if len(preview) > 3500:
         preview = preview[:3500] + '\n…'
     token = services.preview(message.from_user.id, 'draw')
-    await message.answer(f'Готовы: {ready} из {total}. Без пожелания: {total - ready}.\n{preview}\nДля запуска в течение 10 минут: /confirm_draw {token}')
+    await message.answer(f'Участников: {total}. С пожеланием: {ready}. Получат «Хочу сюрприз»: {total - ready}.\n{preview}\nДля запуска в течение 10 минут: /confirm_draw {token}')
 
 
 @router.message(Command('confirm_draw'))

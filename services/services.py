@@ -11,6 +11,7 @@ from pathlib import Path
 LOCAL_DB_PATH = Path(__file__).resolve().parent.parent / 'data' / 'santas.db'
 DEFAULT_DB_PATH = Path('/data/santas.db') if Path('/data').is_dir() else LOCAL_DB_PATH
 DB_PATH = Path(os.environ.get('SANTAS_DB_PATH', DEFAULT_DB_PATH))
+SURPRISE_WISH = 'Хочу сюрприз'
 
 
 @contextmanager
@@ -96,9 +97,10 @@ def draw(admin_id, token):
             return []
         if conn.execute('SELECT 1 FROM users WHERE santa_for IS NOT NULL').fetchone():
             return []
-        ids = [row[0] for row in conn.execute('SELECT user_id FROM users WHERE gift IS NOT NULL')]
+        ids = [row[0] for row in conn.execute('SELECT user_id FROM users')]
         if len(ids) < 2:
             return []
+        conn.execute('UPDATE users SET gift=? WHERE gift IS NULL', (SURPRISE_WISH,))
         secrets.SystemRandom().shuffle(ids)
         conn.executemany('UPDATE users SET santa_for=? WHERE user_id=?',
                          [(ids[(i + 1) % len(ids)], user_id) for i, user_id in enumerate(ids)])

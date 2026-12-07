@@ -29,13 +29,34 @@ class EventTests(unittest.TestCase):
         self.assertTrue(all(i != recipient for i, recipient in enumerate(recipients, 1)))
         self.assertEqual(services.register(5, 'late'), 'closed')
 
-    def test_requires_two_ready_users_and_rejects_unknown_gift(self):
+    def test_requires_two_registered_users_and_rejects_unknown_gift(self):
         self.assertFalse(services.save_gift(99, 'gift'))
         services.register(1, 'one')
         services.save_gift(1, 'gift')
         token = services.preview(10, 'draw')
         self.assertEqual(services.draw(10, token), [])
         self.assertEqual(services.status(), (1, 1, 0))
+
+    def test_draw_includes_users_without_wishes_as_surprises(self):
+        services.register(1, 'one')
+        services.save_gift(1, 'Книга')
+        services.register(2, 'two')
+        services.register(3, 'three')
+
+        token = services.preview(10, 'draw')
+        self.assertEqual(set(services.draw(10, token)), {1, 2, 3})
+        self.assertEqual(services.status(), (3, 3, 3))
+        self.assertEqual(services.assignment(1)[0], 'Книга')
+        self.assertEqual(services.assignment(2)[0], 'Хочу сюрприз')
+        self.assertEqual(services.assignment(3)[0], 'Хочу сюрприз')
+
+    def test_two_users_without_wishes_can_be_drawn(self):
+        services.register(1, 'one')
+        services.register(2, 'two')
+        token = services.preview(10, 'draw')
+
+        self.assertEqual(set(services.draw(10, token)), {1, 2})
+        self.assertEqual(services.status(), (2, 2, 2))
 
     def test_new_game_archives_assignments_and_allows_registration(self):
         for user_id in (1, 2):
