@@ -36,6 +36,18 @@ def start_record():
         conn.execute('''CREATE TABLE IF NOT EXISTS confirmations (
             admin_id INTEGER, action TEXT, token TEXT, snapshot TEXT,
             expires_at INTEGER, PRIMARY KEY (admin_id, action))''')
+        conn.execute('''CREATE TABLE IF NOT EXISTS pair_history (
+            giver_id INTEGER NOT NULL, recipient_id INTEGER NOT NULL,
+            PRIMARY KEY (giver_id, recipient_id))''')
+        conn.execute('''INSERT OR IGNORE INTO pair_history (giver_id, recipient_id)
+            SELECT user_id, santa_for FROM users WHERE santa_for IS NOT NULL''')
+        for archive_path in (DB_PATH.parent / 'archive').glob('santas-*.db'):
+            with sqlite3.connect(f'file:{archive_path}?mode=ro', uri=True) as archive:
+                try:
+                    pairs = archive.execute('SELECT user_id, santa_for FROM users WHERE santa_for IS NOT NULL')
+                    conn.executemany('INSERT OR IGNORE INTO pair_history VALUES (?, ?)', pairs)
+                except sqlite3.DatabaseError:
+                    continue
 
 
 def snapshot(conn):
@@ -90,6 +102,32 @@ def assignment(user_id):
             LEFT JOIN users r ON r.user_id = u.santa_for WHERE u.user_id=?''', (user_id,)).fetchone()
 
 
+def choose_pairs(conn, ids):
+    previous = set(conn.execute('SELECT giver_id, recipient_id FROM pair_history'))
+    rng = secrets.SystemRandom()
+    rng.shuffle(ids)
+    options = {}
+    for giver in ids:
+        options[giver] = [recipient for recipient in ids
+                          if giver != recipient and (giver, recipient) not in previous]
+        rng.shuffle(options[giver])
+    recipient_to_giver = {}
+
+    def match(giver, seen):
+        for recipient in options[giver]:
+            if recipient in seen:
+                continue
+            seen.add(recipient)
+            if recipient not in recipient_to_giver or match(recipient_to_giver[recipient], seen):
+                recipient_to_giver[recipient] = giver
+                return True
+        return False
+
+    if any(not match(giver, set()) for giver in ids):
+        return None
+    return {giver: recipient for recipient, giver in recipient_to_giver.items()}
+
+
 def draw(admin_id, token):
     with connect() as conn:
         conn.execute('BEGIN IMMEDIATE')
@@ -100,11 +138,35 @@ def draw(admin_id, token):
         ids = [row[0] for row in conn.execute('SELECT user_id FROM users')]
         if len(ids) < 2:
             return []
+        pairs = choose_pairs(conn, ids)
+        if pairs is None:
+            return []
         conn.execute('UPDATE users SET gift=? WHERE gift IS NULL', (SURPRISE_WISH,))
-        secrets.SystemRandom().shuffle(ids)
         conn.executemany('UPDATE users SET santa_for=? WHERE user_id=?',
-                         [(ids[(i + 1) % len(ids)], user_id) for i, user_id in enumerate(ids)])
+                         [(recipient, giver) for giver, recipient in pairs.items()])
+        conn.execute('''INSERT OR IGNORE INTO pair_history (giver_id, recipient_id)
+            SELECT user_id, santa_for FROM users WHERE santa_for IS NOT NULL''')
         conn.execute('UPDATE users SET notification_pending=1 WHERE santa_for IS NOT NULL')
+        return ids
+
+
+def redraw(admin_id, token):
+    with connect() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        if not consume_confirmation(conn, admin_id, 'redraw', token):
+            return []
+        ids = [row[0] for row in conn.execute('SELECT user_id FROM users')]
+        if len(ids) < 2 or not conn.execute('SELECT 1 FROM users WHERE santa_for IS NOT NULL').fetchone():
+            return []
+        pairs = choose_pairs(conn, ids)
+        if pairs is None:
+            return []
+        conn.execute('UPDATE users SET gift=? WHERE gift IS NULL', (SURPRISE_WISH,))
+        conn.executemany('UPDATE users SET santa_for=? WHERE user_id=?',
+                         [(recipient, giver) for giver, recipient in pairs.items()])
+        conn.executemany('INSERT OR IGNORE INTO pair_history VALUES (?, ?)',
+                         pairs.items())
+        conn.execute('UPDATE users SET notification_pending=1')
         return ids
 
 

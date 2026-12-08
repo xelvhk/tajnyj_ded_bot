@@ -93,3 +93,48 @@ class EventTests(unittest.TestCase):
         self.assertEqual(set(services.assigned_ids()), {1, 2})
         services.mark_notified(1)
         self.assertEqual(services.assigned_ids(), [2])
+
+    def test_redraw_never_reuses_previous_pairs(self):
+        for user_id in range(1, 5):
+            services.register(user_id, str(user_id))
+            services.save_gift(user_id, 'gift')
+        services.draw(10, services.preview(10, 'draw'))
+        first = {user_id: services.assignment(user_id)[1] for user_id in range(1, 5)}
+
+        result = services.redraw(10, services.preview(10, 'redraw'))
+
+        self.assertEqual(set(result), set(range(1, 5)))
+        second = {user_id: services.assignment(user_id)[1] for user_id in range(1, 5)}
+        self.assertTrue(all(first[user_id] != second[user_id] for user_id in first))
+
+    def test_redraw_with_two_people_keeps_existing_pairs(self):
+        for user_id in (1, 2):
+            services.register(user_id, str(user_id))
+        services.draw(10, services.preview(10, 'draw'))
+        before = [services.assignment(user_id) for user_id in (1, 2)]
+
+        self.assertEqual(services.redraw(10, services.preview(10, 'redraw')), [])
+        self.assertEqual(before, [services.assignment(user_id) for user_id in (1, 2)])
+
+    def test_exhausted_pair_history_keeps_latest_assignments(self):
+        for user_id in (1, 2, 3):
+            services.register(user_id, str(user_id))
+        services.draw(10, services.preview(10, 'draw'))
+        self.assertEqual(len(services.redraw(10, services.preview(10, 'redraw'))), 3)
+        current = [services.assignment(user_id) for user_id in (1, 2, 3)]
+
+        self.assertEqual(services.redraw(10, services.preview(10, 'redraw')), [])
+        self.assertEqual(current, [services.assignment(user_id) for user_id in (1, 2, 3)])
+
+    def test_new_game_still_avoids_pairs_from_previous_game(self):
+        for user_id in (1, 2, 3):
+            services.register(user_id, str(user_id))
+        services.draw(10, services.preview(10, 'draw'))
+        old_pairs = {user_id: services.assignment(user_id)[1] for user_id in (1, 2, 3)}
+        services.new_game(10, services.preview(10, 'new_game'))
+        for user_id in (1, 2, 3):
+            services.register(user_id, str(user_id))
+
+        self.assertEqual(len(services.draw(10, services.preview(10, 'draw'))), 3)
+        self.assertTrue(all(services.assignment(user_id)[1] != old_pairs[user_id]
+                            for user_id in (1, 2, 3)))

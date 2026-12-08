@@ -48,10 +48,12 @@ python main.py
 Set numeric Telegram admin IDs in `ADMIN_IDS`. Admin commands work in private chat:
 - `/admin` shows statistics and commands.
 - `/draw` previews all registered participants and returns `/confirm_draw <code>` to assign recipients (at least two). Participants without a wish receive "Хочу сюрприз" automatically.
+- `/redraw` previews a new draw for the current participants; `/confirm_redraw <code>` assigns new recipients without repeating any recorded pair. If no valid assignment exists, current assignments stay intact.
 - `/renotify` retries only undelivered reminders.
 - `/new_game` returns `/confirm_new_game <code>` to archive the current database in `data/archive/` and start a new game. Preserve the whole `data/` directory on deployment.
 
 Once matching is complete, registration and wish edits are closed. Confirmation codes expire after ten minutes or when the roster or wishes change.
+Starting a new game requires participants to register again with `/start`. Pair history remains available to prevent repeats in later games.
 
 Run service tests: `python -m unittest discover -s tests -v`.
 

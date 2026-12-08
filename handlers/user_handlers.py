@@ -43,7 +43,7 @@ async def admin(message: Message):
     if not private(message) or message.from_user.id not in admin_ids():
         return
     total, ready, assigned = services.status()
-    await message.answer(f'Участников: {total}\nС пожеланиями: {ready}\nС назначением: {assigned}\n\n/draw — предпросмотр\n/confirm_draw — жеребьёвка\n/renotify — повторная рассылка\n/new_game — новая игра')
+    await message.answer(f'Участников: {total}\nС пожеланиями: {ready}\nС назначением: {assigned}\n\n/draw — первая жеребьёвка\n/redraw — новые пары без повторений\n/renotify — повторная рассылка\n/new_game — новая игра')
 
 
 @router.message(Command('draw'))
@@ -52,7 +52,7 @@ async def admin_draw(message: Message):
         return
     total, ready, assigned = services.status()
     if assigned:
-        await message.answer('Жеребьёвка уже проведена.')
+        await message.answer('Жеребьёвка уже проведена. Для новых пар используй /redraw.')
         return
     if total < 2:
         await message.answer('Для жеребьёвки нужны хотя бы два зарегистрированных участника.')
@@ -73,7 +73,7 @@ async def confirm_draw(message: Message):
     token = message.text.partition(' ')[2].strip()
     ids = services.draw(message.from_user.id, token)
     if not ids:
-        await message.answer('Подтверждение недействительно или состав участников изменился. Повтори /draw.')
+        await message.answer('Подтверждение недействительно, состав изменился или нет распределения без повторных пар. Повтори /draw.')
         return
     failed = 0
     for user_id in ids:
@@ -84,6 +84,38 @@ async def confirm_draw(message: Message):
             failed += 1
             logger.exception('Failed to notify participant %s', user_id)
     await message.answer(f'Жеребьёвка проведена. Участников: {len(ids)}. Не доставлено уведомлений: {failed}.')
+
+
+@router.message(Command('redraw'))
+async def preview_redraw(message: Message):
+    if not private(message) or message.from_user.id not in admin_ids():
+        return
+    total, _, assigned = services.status()
+    if not assigned:
+        await message.answer('Первую жеребьёвку запусти через /draw.')
+        return
+    token = services.preview(message.from_user.id, 'redraw')
+    await message.answer(f'Новые пары для {total} участников. Старые пары не повторятся; если вариантов нет, назначения останутся прежними. Для запуска в течение 10 минут: /confirm_redraw {token}')
+
+
+@router.message(Command('confirm_redraw'))
+async def confirm_redraw(message: Message):
+    if not private(message) or message.from_user.id not in admin_ids():
+        return
+    token = message.text.partition(' ')[2].strip()
+    ids = services.redraw(message.from_user.id, token)
+    if not ids:
+        await message.answer('Новые пары не созданы: код устарел, состав изменился или распределение без повторов невозможно. Текущие пары сохранены.')
+        return
+    failed = 0
+    for user_id in ids:
+        try:
+            await message.bot.send_message(user_id, 'Проведена новая жеребьёвка! Нажми «Стать тайным дедом», чтобы узнать нового получателя.')
+            services.mark_notified(user_id)
+        except Exception:
+            failed += 1
+            logger.exception('Failed to notify participant %s', user_id)
+    await message.answer(f'Новые пары созданы для {len(ids)} участников. Не доставлено уведомлений: {failed}.')
 
 
 @router.message(Command('renotify'))
